@@ -89,6 +89,12 @@ public class MainActivity extends Activity {
         Spot(float a, float b, float c) { nx = a; ny = b; r = c; }
     }
 
+    static class Dot {
+        float x, y, r;
+        int col;
+        Dot(float a, float b, float c, int d) { x = a; y = b; r = c; col = d; }
+    }
+
     static class Btn {
         float x, y, w, h;
         int id;
@@ -102,31 +108,39 @@ public class MainActivity extends Activity {
                 {0, 0xFFE63946, 0xFFFF6B9D, 0xFFC9184A, 0xFFFF8FAB, 0xFF9D0208},
                 null,
                 {0xFF1B1210, 0xFF5B3A29, 0xFFE0B65A, 0xFFB3412B, 0xFFEC6FA8, 0xFF8E5BD6, 0xFF3E8EDE},
-                null};
+                null,
+                {0xFFEC407A, 0xFF7E57C2, 0xFF26A69A, 0xFF42A5F5, 0xFFFF7043, 0xFFFFC107},
+                {0, 0xFFFFFFFF, 0xFFFF80AB, 0xFF80D8FF, 0xFFB388FF, 0xFFFFD54F, 0xFF69F0AE}};
         static final String[][] LABELS = {null, null, null, {"TANPA", "LENTIK"}, null,
-                {"TIDAK", "PITA", "BUNGA", "MAHKOTA"}};
-        static final String[] CAT_NAME = {"BLUSH", "MATA", "BIBIR", "BULU MATA", "RAMBUT", "AKSESORI"};
-        static final String[] BANG_NAME = {"Belah tengah", "Poni lurus", "Poni samping"};
+                {"TIDAK", "PITA", "BUNGA", "MAHKOTA", "KACAMATA", "TOPI", "KALUNG"}, null, null};
+        static final String[] CAT_NAME = {"BLUSH", "MATA", "BIBIR", "BULU MATA", "RAMBUT", "AKSESORI", "BAJU", "BEDAK"};
+        static final String[] BANG_NAME = {"Belah tengah", "Poni lurus", "Poni samping", "Jambul"};
+        static final int[] OUT_TYPE = {1, 0, 2, 3, 4, 1};
         static final int[] SKINS = {0xFFFFDBB4, 0xFFF1C27D, 0xFFE0AC69, 0xFFC68642, 0xFF9C6B3F};
         static final int[] HAIRS = {0xFF1B1210, 0xFF5B3A29, 0xFFE0B65A, 0xFFB3412B};
-        static final int[] CLOTHS = {0xFF7E57C2, 0xFF26A69A, 0xFFFF7043, 0xFF42A5F5, 0xFFEC407A};
+        static final int[] PET = {0xFFFF80AB, 0xFFFFA6C9, 0xFFFFCCE0, 0xFFFFB38A, 0xFFFFE082};
         static final int INK = 0xFF7A2C4A;
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         Path path = new Path();
         RectF rf = new RectF();
         Random rnd = new Random();
-        Btn[] pool = new Btn[64];
+        Btn[] pool = new Btn[80];
         int nb;
-        Snd sClick, sFoam, sWater, sSnip, sSpark, sWin;
+        Snd sClick, sFoam, sWater, sSnip, sSpark, sWin, sBuzz, sPuff;
         ArrayList<float[]> foam = new ArrayList<>();
         ArrayList<Part> parts = new ArrayList<>();
         ArrayList<Spot> dirt = new ArrayList<>();
+        ArrayList<Spot> beard = new ArrayList<>();
+        ArrayList<Dot> powder = new ArrayList<>();
+        float[][] petals = new float[42][8];
 
-        float W, H, u, cx, headCy, rx, ry, tabsH, panelTop, hairMin, hairMax, hairBottom;
-        float t, intro, toastT, tcx, tcy, sparkT;
-        int phase, stage, tool, cat, skin, hairCol, origHair, clothCol, bangs, blush, shadow, lip, lashes, acc;
-        boolean touching, washedDone, inited, bangsChanged;
+        float W, H, u, cx, headCy, rx, ry, tabsH, panelTop;
+        float hairMin, hairMaxGirl, hairMaxBoy, hairMax, hairBottom;
+        float t, intro, toastT, tcx, tcy, sparkT, lookX, lookY, blinkT = 2f, reactT, snipT;
+        int phase, stage, tool, cutTool, cat, gender, skin, hairCol, origHair, clothType, clothCol;
+        int bangs, blush, shadow, lip, lashes, accMask, powderCol, mood, reactMood;
+        boolean touching, washedDone, inited, bangsChanged, hasBeard, blink;
         String toastMsg = "";
         long last, lastSnd;
 
@@ -138,12 +152,14 @@ public class MainActivity extends Activity {
             sSnip = new Snd(1400, 900, 0.07f, 0.35f, 0.5f);
             sSpark = new Snd(800, 1700, 0.18f, 0.3f, 0f);
             sWin = new Snd(500, 1300, 0.4f, 0.4f, 0f);
+            sBuzz = new Snd(130, 170, 0.12f, 0.25f, 0.55f);
+            sPuff = new Snd(900, 300, 0.1f, 0.2f, 0.8f);
             phase = PH_INTRO;
         }
 
         void release() {
-            sClick.release(); sFoam.release(); sWater.release();
-            sSnip.release(); sSpark.release(); sWin.release();
+            sClick.release(); sFoam.release(); sWater.release(); sSnip.release();
+            sSpark.release(); sWin.release(); sBuzz.release(); sPuff.release();
         }
 
         float rr(float a, float b) { return a + rnd.nextFloat() * (b - a); }
@@ -164,31 +180,41 @@ public class MainActivity extends Activity {
             return false;
         }
 
+        int fixType(int ty) { return (gender == 1 && ty == 1) ? 0 : ty; }
+
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             W = w; H = h;
             u = Math.min(W / 10f, H / 22f);
             cx = W / 2f;
             tabsH = 2.0f * u;
-            panelTop = H - 7.6f * u;
-            headCy = tabsH + (panelTop - tabsH) * 0.38f;
+            panelTop = H - 8.2f * u;
+            headCy = tabsH + (panelTop - tabsH) * 0.42f;
             rx = 2.0f * u; ry = 2.4f * u;
             hairMin = headCy + ry * 0.72f;
-            hairMax = headCy + ry + 3.3f * u;
+            hairMaxGirl = headCy + ry + 3.3f * u;
+            hairMaxBoy = headCy + ry * 1.05f;
+            initPetals();
             if (!inited) { newCustomer(); inited = true; }
         }
 
         void newCustomer() {
+            gender = rnd.nextInt(2);
             skin = SKINS[rnd.nextInt(SKINS.length)];
             hairCol = HAIRS[rnd.nextInt(HAIRS.length)];
             origHair = hairCol;
-            clothCol = CLOTHS[rnd.nextInt(CLOTHS.length)];
+            int o = rnd.nextInt(6);
+            clothCol = COLORS[6][o];
+            clothType = fixType(OUT_TYPE[o]);
+            hairMax = gender == 1 ? hairMaxBoy : hairMaxGirl;
             hairBottom = hairMax;
-            bangs = 0; blush = 0; shadow = 0; lip = 0; lashes = 0; acc = 0;
+            bangs = gender == 1 ? 3 : 0;
+            blush = 0; shadow = 0; lip = 0; lashes = 0; accMask = 0; powderCol = 0xFFFFFFFF;
             washedDone = false; bangsChanged = false;
-            foam.clear(); parts.clear();
+            foam.clear(); parts.clear(); powder.clear();
             makeDirt();
-            stage = 0; tool = 0; cat = 0;
+            makeBeard();
+            stage = 0; tool = 0; cutTool = 0; cat = 0; mood = 0; reactT = 0f;
         }
 
         void makeDirt() {
@@ -208,6 +234,29 @@ public class MainActivity extends Activity {
             }
         }
 
+        void makeBeard() {
+            beard.clear();
+            hasBeard = false;
+            if (gender != 1 || rnd.nextInt(5) == 0) return;
+            hasBeard = true;
+            int tries = 0;
+            while (beard.size() < 70 && tries < 800) {
+                tries++;
+                float nx = rr(-0.85f, 0.85f), ny = rr(0.28f, 0.98f);
+                if (nx * nx + ny * ny > 0.86f) continue;
+                if (Math.abs(nx) < 0.22f && ny > 0.58f && ny < 0.76f) continue;
+                if (ny < 0.5f && Math.abs(nx) > 0.38f) continue;
+                if (ny < 0.55f && Math.abs(nx) < 0.2f) continue;
+                beard.add(new Spot(nx, ny, 0.06f));
+            }
+        }
+
+        int beardAlive() {
+            int n = 0;
+            for (int i = 0; i < beard.size(); i++) if (beard.get(i).alive) n++;
+            return n;
+        }
+
         int[] dirtCounts() {
             int a = 0, tt = 0;
             for (int i = 0; i < dirt.size(); i++) {
@@ -221,10 +270,13 @@ public class MainActivity extends Activity {
             return new int[]{a, tt};
         }
 
-        boolean cutStar() { return hairBottom < hairMax - 0.3f * u || bangsChanged; }
+        boolean cutStar() {
+            return hairBottom < hairMax - 0.3f * u || bangsChanged || (hasBeard && beardAlive() == 0);
+        }
 
         boolean makeStar() {
-            return blush != 0 || shadow != 0 || lip != 0 || lashes != 0 || acc != 0 || hairCol != origHair;
+            return blush != 0 || shadow != 0 || lip != 0 || lashes != 0 || accMask != 0
+                    || hairCol != origHair || powder.size() > 0;
         }
 
         int stars() {
@@ -251,9 +303,11 @@ public class MainActivity extends Activity {
                 sparkle(cx, headCy, 14);
                 sWin.play();
                 toast("Rambut bersih dan wangi!");
+                reactMood = 4; reactT = 1.2f;
             }
         }
 
+        // ---------- partikel ----------
         void sparkle(float x, float y, int n) {
             for (int i = 0; i < n; i++) {
                 if (parts.size() > 300) return;
@@ -295,17 +349,93 @@ public class MainActivity extends Activity {
             parts.add(q);
         }
 
+        void puff(float x, float y) {
+            Part q = new Part();
+            q.type = 3;
+            q.x = x + rr(-0.5f, 0.5f) * u;
+            q.y = y + rr(-0.5f, 0.5f) * u;
+            q.vx = rr(-0.6f, 0.6f) * u;
+            q.vy = rr(-0.6f, 0.2f) * u;
+            q.max = 0.6f; q.life = 0.6f;
+            q.size = 0.3f * u;
+            q.color = powderCol;
+            parts.add(q);
+        }
+
         void updateParts(float dt) {
             for (Iterator<Part> it = parts.iterator(); it.hasNext(); ) {
                 Part q = it.next();
                 q.life -= dt;
                 if (q.life <= 0 || q.y > H + u) { it.remove(); continue; }
-                if (q.type != 2) q.vy += u * 14f * dt;
+                if (q.type == 0 || q.type == 1) q.vy += u * 14f * dt;
                 q.x += q.vx * dt;
                 q.y += q.vy * dt;
             }
         }
 
+        void initPetals() {
+            for (int i = 0; i < petals.length; i++) {
+                float[] q = petals[i];
+                q[0] = rnd.nextFloat() * W;
+                q[1] = rr(-0.9f, 0.1f) * H;
+                q[2] = rr(0.1f, 0.2f) * H;
+                q[3] = rnd.nextFloat() * 6.28f;
+                q[4] = rr(0.28f, 0.55f) * u;
+                q[5] = rnd.nextFloat() * 360f;
+                q[6] = rr(-90f, 90f);
+                q[7] = rnd.nextInt(5);
+            }
+        }
+
+        void updatePetals(float dt) {
+            for (int i = 0; i < petals.length; i++) {
+                float[] q = petals[i];
+                q[1] += q[2] * dt;
+                q[5] += q[6] * dt;
+                if (q[1] > H + u) {
+                    q[1] = -u * rr(0.5f, 3f);
+                    q[0] = rnd.nextFloat() * W;
+                }
+            }
+        }
+
+        void drawPetals(Canvas c, int al) {
+            for (int i = 0; i < petals.length; i++) {
+                float[] q = petals[i];
+                if (q[1] < -u || q[1] > H + u) continue;
+                float x = q[0] + (float) Math.sin(t * 1.6f + q[3]) * 0.7f * u;
+                float s = q[4];
+                int col = PET[(int) q[7]];
+                p.setStyle(Paint.Style.FILL);
+                if (i % 2 == 0) {
+                    c.save();
+                    c.translate(x, q[1]);
+                    c.rotate(q[5]);
+                    p.setColor(col);
+                    p.setAlpha(al);
+                    rf.set(-s * 0.5f, -s * 0.9f, s * 0.5f, s * 0.9f);
+                    c.drawOval(rf, p);
+                    p.setColor(0xFFFFFFFF);
+                    p.setAlpha(al / 2);
+                    rf.set(-s * 0.15f, -s * 0.7f, s * 0.15f, s * 0.4f);
+                    c.drawOval(rf, p);
+                    c.restore();
+                } else {
+                    for (int k = 0; k < 5; k++) {
+                        double a = k * Math.PI * 2.0 / 5.0 + q[5] * Math.PI / 180.0;
+                        p.setColor(col);
+                        p.setAlpha(al);
+                        c.drawCircle(x + (float) Math.cos(a) * s * 0.55f, q[1] + (float) Math.sin(a) * s * 0.55f, s * 0.42f, p);
+                    }
+                    p.setColor(0xFFFFD54F);
+                    p.setAlpha(al);
+                    c.drawCircle(x, q[1], s * 0.32f, p);
+                }
+            }
+            p.setAlpha(255);
+        }
+
+        // ---------- sentuhan ----------
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
@@ -317,7 +447,8 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 if (hitBtn(x, y)) return true;
-                if (phase == PH_SALON && y > tabsH && y < panelTop && (stage == 0 || stage == 1)) {
+                if (phase == PH_SALON && y > tabsH && y < panelTop
+                        && (stage == 0 || stage == 1 || (stage == 2 && cat == 7))) {
                     touching = true;
                     tcx = x; tcy = y;
                     work(x, y);
@@ -356,9 +487,11 @@ public class MainActivity extends Activity {
                 case 1: phase = PH_SALON; stage = 0; break;
                 case 40: tool = 0; break;
                 case 41: tool = 1; break;
+                case 44: cutTool = 0; break;
+                case 45: cutTool = 1; break;
                 case 50: if (stage < 3) stage++; break;
                 case 60:
-                    bangs = (bangs + 1) % 3;
+                    bangs = (bangs + 1) % 4;
                     bangsChanged = true;
                     sparkle(cx, headCy - ry, 4);
                     sSnip.play();
@@ -376,6 +509,16 @@ public class MainActivity extends Activity {
             }
         }
 
+        void toggleAcc(int i) {
+            if (i == 0) { accMask = 0; return; }
+            int bit = 1 << (i - 1);
+            accMask ^= bit;
+            if ((accMask & bit) != 0) {
+                if (bit == 4) accMask &= ~16;
+                if (bit == 16) accMask &= ~4;
+            }
+        }
+
         void applyPal(int i) {
             switch (cat) {
                 case 0: blush = COLORS[0][i]; break;
@@ -383,10 +526,23 @@ public class MainActivity extends Activity {
                 case 2: lip = COLORS[2][i]; break;
                 case 3: lashes = i; break;
                 case 4: hairCol = COLORS[4][i]; break;
-                default: acc = i; break;
+                case 5: toggleAcc(i); break;
+                case 6:
+                    clothCol = COLORS[6][i];clothType = fixType(OUT_TYPE[i]);
+                    break;
+                default:
+                    if (COLORS[7][i] == 0) {
+                        powder.clear();
+                        toast("Bedak dibersihkan");
+                    } else {
+                        powderCol = COLORS[7][i];
+                        toast("Gosok rambutnya pakai bedak!");
+                    }
+                    break;
             }
             sSpark.play();
             sparkle(cx, headCy, 6);
+            reactMood = 4; reactT = 0.9f;
         }
 
         boolean palSelected(int i) {
@@ -396,7 +552,9 @@ public class MainActivity extends Activity {
                 case 2: return lip == COLORS[2][i];
                 case 3: return lashes == i;
                 case 4: return hairCol == COLORS[4][i];
-                default: return acc == i;
+                case 5: return i == 0 ? accMask == 0 : (accMask & (1 << (i - 1))) != 0;
+                case 6: return clothCol == COLORS[6][i];
+                default: return powderCol == COLORS[7][i];
             }
         }
 
@@ -435,11 +593,12 @@ public class MainActivity extends Activity {
                 }
                 checkWashed();
             } else if (stage == 1) {
-                float dx = Math.abs(x - cx);
-                if (dx < rx * 1.4f && y > headCy + ry * 0.45f && y < hairBottom) {
+                float dxa = Math.abs(x - cx);
+                float minDx = cutTool == 0 ? rx * 0.55f : rx * 0.85f;
+                if (dxa > minDx && dxa < rx * 1.5f && y > headCy + ry * 0.3f && y < hairBottom) {
                     float newB = Math.max(hairMin, y);
                     if (newB < hairBottom - 0.05f * u) {
-                        for (int i = 0; i < 14; i++) {
+                        for (int i = 0; i < 10; i++) {
                             if (parts.size() < 300) clip(cx + rr(-1.2f, 1.2f) * rx, newB, hairCol);
                         }
                         hairBottom = newB;
@@ -447,8 +606,43 @@ public class MainActivity extends Activity {
                             float[] f = it.next();
                             if (f[1] > hairBottom) it.remove();
                         }
-                        if (now - lastSnd > 110) { sSnip.play(); lastSnd = now; }
+                        if (now - lastSnd > 110) {
+                            (cutTool == 0 ? sSnip : sBuzz).play();
+                            lastSnd = now;
+                        }
                     }
+                }
+                if (cutTool == 1 && hasBeard) {
+                    boolean any = false;
+                    float rad = 0.9f * u;
+                    for (int i = 0; i < beard.size(); i++) {
+                        Spot s = beard.get(i);
+                        if (!s.alive) continue;
+                        float sx = cx + s.nx * rx, sy = headCy + s.ny * ry;
+                        float dx = sx - x, dy = sy - y;
+                        if (dx * dx + dy * dy < rad * rad) { s.alive = false; any = true; }
+                    }
+                    if (any) {
+                        if (parts.size() < 300) clip(x, y, 0xFF3A2A1E);
+                        if (now - lastSnd > 110) { sBuzz.play(); lastSnd = now; }
+                        if (beardAlive() == 0) {
+                            sparkle(cx, headCy + ry * 0.6f, 10);
+                            sWin.play();
+                            toast("Jenggot sudah bersih!");
+                            reactMood = 4; reactT = 1.2f;
+                        }
+                    }
+                }
+            } else if (stage == 2 && cat == 7) {
+                if (inHair(x, y)) {
+                    for (int i = 0; i < 3; i++) {
+                        float dx = x + rr(-0.8f, 0.8f) * u, dy = y + rr(-0.8f, 0.8f) * u;
+                        if (powder.size() < 500 && inHair(dx, dy)) {
+                            powder.add(new Dot(dx, dy, rr(0.07f, 0.18f) * u, powderCol));
+                        }
+                    }
+                    if (parts.size() < 300) puff(x, y);
+                    if (now - lastSnd > 140) { sPuff.play(); lastSnd = now; }
                 }
             }
         }
@@ -554,6 +748,11 @@ public class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
         }
 
+        float capTop(float x) {
+            float f = Math.min(0.98f, Math.abs((x - cx) / (rx * 1.22f)));
+            return headCy - ry * 0.25f - ry * 0.95f * (float) Math.sqrt(1f - f * f);
+        }
+
         void capPath() {
             path.reset();
             rf.set(cx - rx * 1.22f, headCy - ry * 1.2f, cx + rx * 1.22f, headCy + ry * 0.7f);
@@ -563,9 +762,10 @@ public class MainActivity extends Activity {
             if (bangs == 0) {
                 path.quadTo(cx + rx * 0.98f, headCy - ry * 0.85f, cx, headCy - ry * 0.68f);
                 path.quadTo(cx - rx * 0.98f, headCy - ry * 0.85f, cx - rx * 0.98f, headCy + ry * 0.1f);
-            } else if (bangs == 1) {
-                path.lineTo(cx + rx * 0.98f, headCy - ry * 0.34f);
-                path.quadTo(cx, headCy - ry * 0.24f, cx - rx * 0.98f, headCy - ry * 0.34f);
+            } else if (bangs == 1 || bangs == 3) {
+                float fy = bangs == 1 ? 0.34f : 0.52f;
+                path.lineTo(cx + rx * 0.98f, headCy - ry * fy);
+                path.quadTo(cx, headCy - ry * (fy - 0.1f), cx - rx * 0.98f, headCy - ry * fy);
                 path.lineTo(cx - rx * 0.98f, headCy + ry * 0.1f);
             } else {
                 path.quadTo(cx + rx * 0.98f, headCy - ry * 0.8f, cx + rx * 0.3f, headCy - ry * 0.75f);
@@ -576,16 +776,251 @@ public class MainActivity extends Activity {
             path.close();
         }
 
+        // ---------- baju ----------
+        void clothFront(Canvas c, float cy0, int skinSh) {
+            int c1 = clothCol;
+            int c2 = mix(clothCol, 0xFFFFFFFF, 0.45f);
+            int c3 = mix(clothCol, 0xFF000000, 0.25f);
+            float bot = panelTop + 2f * u;
+            p.setStyle(Paint.Style.FILL);
+            if (clothType == 1) {
+                p.setColor(skinSh);
+                rf.set(cx - 3.6f * u, cy0 - 0.1f * u, cx + 3.6f * u, cy0 + 2.2f * u);
+                c.drawRoundRect(rf, 1.2f * u, 1.2f * u, p);
+                p.setColor(c1);
+                rf.set(cx - 3.4f * u, cy0 + 1.0f * u, cx + 3.4f * u, bot);
+                c.drawRoundRect(rf, 0.9f * u, 0.9f * u, p);
+                p.setColor(c2);
+                c.drawRect(cx - 3.4f * u, cy0 + 1.0f * u, cx + 3.4f * u, cy0 + 1.25f * u, p);
+                p.setColor(c1);
+                c.drawRect(cx - 2.2f * u, cy0 - 0.2f * u, cx - 1.6f * u, cy0 + 1.2f * u, p);
+                c.drawRect(cx + 1.6f * u, cy0 - 0.2f * u, cx + 2.2f * u, cy0 + 1.2f * u, p);
+                p.setColor(c3);
+                float by = cy0 + 2.0f * u;
+                path.reset();
+                path.moveTo(cx, by);
+                path.lineTo(cx - 0.8f * u, by - 0.45f * u);
+                path.lineTo(cx - 0.8f * u, by + 0.45f * u);
+                path.close();
+                c.drawPath(path, p);
+                path.reset();
+                path.moveTo(cx, by);
+                path.lineTo(cx + 0.8f * u, by - 0.45f * u);
+                path.lineTo(cx + 0.8f * u, by + 0.45f * u);
+                path.close();
+                c.drawPath(path, p);
+                c.drawCircle(cx, by, 0.22f * u, p);
+            } else if (clothType == 2) {
+                p.setColor(c1);
+                rf.set(cx - 3.7f * u, cy0, cx + 3.7f * u, bot);
+                c.drawRoundRect(rf, 1.4f * u, 1.4f * u, p);
+                p.setColor(skinSh);
+                path.reset();
+                path.moveTo(cx - 0.9f * u, cy0 - 0.25f * u);
+                path.lineTo(cx + 0.9f * u, cy0 - 0.25f * u);
+                path.lineTo(cx, cy0 + 1.2f * u);
+                path.close();
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.08f * u);
+                p.setColor(c2);
+                c.drawLine(cx - 0.35f * u, cy0 + 0.7f * u, cx - 0.45f * u, cy0 + 2.0f * u, p);
+                c.drawLine(cx + 0.35f * u, cy0 + 0.7f * u, cx + 0.45f * u, cy0 + 2.0f * u, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(c3);
+                rf.set(cx - 1.8f * u, cy0 + 2.3f * u, cx + 1.8f * u, cy0 + 3.5f * u);
+                c.drawRoundRect(rf, 0.3f * u, 0.3f * u, p);
+            } else if (clothType == 3) {
+                p.setColor(c1);
+                rf.set(cx - 3.7f * u, cy0, cx + 3.7f * u, bot);
+                c.drawRoundRect(rf, 1.4f * u, 1.4f * u, p);
+                p.setColor(skinSh);
+                path.reset();
+                path.moveTo(cx - 0.9f * u, cy0 - 0.3f * u);
+                path.lineTo(cx + 0.9f * u, cy0 - 0.3f * u);
+                path.lineTo(cx, cy0 + 1.3f * u);
+                path.close();
+                c.drawPath(path, p);
+                p.setColor(0xFFFFFFFF);
+                path.reset();
+                path.moveTo(cx - 1.7f * u, cy0 - 0.1f * u);
+                path.lineTo(cx - 0.85f * u, cy0 - 0.35f * u);
+                path.lineTo(cx - 0.05f * u, cy0 + 1.35f * u);
+                path.close();
+                c.drawPath(path, p);
+                path.reset();
+                path.moveTo(cx + 1.7f * u, cy0 - 0.1f * u);
+                path.lineTo(cx + 0.85f * u, cy0 - 0.35f * u);
+                path.lineTo(cx + 0.05f * u, cy0 + 1.35f * u);
+                path.close();
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.05f * u);
+                p.setColor(c3);
+                c.drawLine(cx, cy0 + 1.35f * u, cx, bot, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFFFFF);
+                for (int i = 0; i < 3; i++) c.drawCircle(cx + 0.25f * u, cy0 + (2.0f + i * 0.7f) * u, 0.09f * u, p);
+            } else if (clothType == 4) {
+                p.setColor(c1);
+                rf.set(cx - 3.7f * u, cy0, cx + 3.7f * u, bot);
+                c.drawRoundRect(rf, 1.4f * u, 1.4f * u, p);
+                p.setColor(c2);
+                for (int i = 0; i < 3; i++) {
+                    c.drawRect(cx - 3.6f * u, cy0 + (1.2f + i * 1.0f) * u, cx + 3.6f * u, cy0 + (1.6f + i * 1.0f) * u, p);
+                }
+                p.setColor(skinSh);
+                rf.set(cx - 0.9f * u, cy0 - 0.5f * u, cx + 0.9f * u, cy0 + 0.8f * u);
+                c.drawOval(rf, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.18f * u);
+                p.setColor(c3);
+                c.drawArc(rf, 0, 180, false, p);
+                p.setStyle(Paint.Style.FILL);
+            } else {
+                p.setColor(c1);
+                rf.set(cx - 3.7f * u, cy0, cx + 3.7f * u, bot);
+                c.drawRoundRect(rf, 1.4f * u, 1.4f * u, p);
+                p.setColor(skinSh);
+                rf.set(cx - 1.0f * u, cy0 - 0.55f * u, cx + 1.0f * u, cy0 + 0.9f * u);
+                c.drawOval(rf, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.14f * u);
+                p.setColor(c3);
+                c.drawArc(rf, 0, 180, false, p);
+                p.setStyle(Paint.Style.FILL);
+                starShape(c, cx, cy0 + 2.2f * u, 0.55f * u, 0.45f, c2, 0f);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        // ---------- wajah ----------
+        int eyeStyle(int k) {
+            switch (mood) {
+                case 1: return 2;
+                case 2: return 3;
+                case 3: return 1;
+                case 4: return k > 0 ? 2 : 0;
+                case 5: return 3;
+                default: return blink ? 3 : 0;
+            }
+        }
+
+        void drawLashes(Canvas c, float ex, float ey, int k, float er) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(0.06f * u);
+            p.setColor(0xFF2B1A12);
+            c.drawLine(ex + k * er * 0.97f, ey - 0.1f * u, ex + k * 0.55f * u, ey - 0.25f * u, p);
+            c.drawLine(ex + k * er * 0.65f, ey - 0.26f * u, ex + k * 0.4f * u, ey - 0.45f * u, p);
+            c.drawLine(ex, ey - er, ex + k * 0.04f * u, ey - 0.55f * u, p);
+        }
+
+        void drawEye(Canvas c, float ex, float ey, int k, int style) {
+            p.setStyle(Paint.Style.FILL);
+            if (shadow != 0) {
+                p.setColor(shadow);
+                p.setAlpha(190);
+                rf.set(ex - 0.5f * u, ey - 0.7f * u, ex + 0.5f * u, ey);
+                c.drawOval(rf, p);
+            }
+            if (style == 0 || style == 1) {
+                float er = style == 1 ? 0.42f * u : 0.34f * u;
+                float ir = style == 1 ? 0.25f * u : 0.22f * u;
+                float lim = er - ir - 0.01f * u;
+                p.setColor(0xFFFFFFFF);
+                rf.set(ex - er, ey - er, ex + er, ey + er);
+                c.drawOval(rf, p);
+                float mx = lookX * lim, my = lookY * lim;
+                p.setColor(0xFF5B3A29);
+                c.drawCircle(ex + mx, ey + my, ir, p);
+                p.setColor(0xFF1B1210);
+                c.drawCircle(ex + mx, ey + my, ir * 0.55f, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(ex + mx + 0.07f * u, ey + my - 0.08f * u, 0.06f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(0xFF2B1A12);
+                p.setStrokeWidth(lashes == 1 ? 0.1f * u : 0.05f * u);
+                rf.set(ex - er, ey - er, ex + er, ey + er);
+                c.drawArc(rf, 195, 150, false, p);
+                if (lashes == 1) drawLashes(c, ex, ey, k, er);
+            } else if (style == 2) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(0xFF2B1A12);
+                p.setStrokeWidth(0.09f * u);
+                rf.set(ex - 0.34f * u, ey - 0.3f * u, ex + 0.34f * u, ey + 0.38f * u);
+                c.drawArc(rf, 200, 140, false, p);
+                if (lashes == 1) drawLashes(c, ex, ey, k, 0.34f * u);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(0xFF2B1A12);
+                p.setStrokeWidth(0.1f * u);
+                c.drawLine(ex - 0.34f * u, ey, ex + 0.34f * u, ey + 0.02f * u, p);
+                if (lashes == 1) drawLashes(c, ex, ey, k, 0.34f * u);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        void drawMouth(Canvas c) {
+            float my = headCy + ry * 0.66f;
+            int lc = lip != 0 ? lip : (gender == 1 ? 0xFFC9777D : 0xFFE58E92);
+            p.setStyle(Paint.Style.FILL);
+            if (mood == 2 || mood == 3 || mood == 5) {float a = mood == 3 ? 0.17f : (mood == 2 ? 0.26f : 0.4f);
+                float b = mood == 3 ? 0.2f : (mood == 2 ? 0.3f : 0.5f);
+                float mc = my + 0.15f * u;
+                p.setColor(lc);
+                rf.set(cx - (a + 0.09f) * u, mc - (b + 0.09f) * u, cx + (a + 0.09f) * u, mc + (b + 0.09f) * u);
+                c.drawOval(rf, p);
+                p.setColor(0xFF7A1F2E);
+                rf.set(cx - a * u, mc - b * u, cx + a * u, mc + b * u);
+                c.drawOval(rf, p);
+                if (mood == 5) {
+                    p.setColor(0xFFE57373);
+                    rf.set(cx - a * 0.6f * u, mc + b * 0.2f * u, cx + a * 0.6f * u, mc + b * 0.95f * u);
+                    c.drawOval(rf, p);
+                }
+            } else if (mood == 4) {
+                path.reset();
+                path.moveTo(cx - 0.62f * u, my - 0.03f * u);
+                path.quadTo(cx, my + 1.0f * u, cx + 0.62f * u, my - 0.03f * u);
+                path.close();
+                p.setColor(0xFF7A1F2E);
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.09f * u);
+                p.setColor(lc);
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.FILL);
+            } else {
+                float w = mood == 1 ? 0.56f : 0.5f;
+                float dp = mood == 1 ? 0.8f : 0.6f;
+                path.reset();
+                path.moveTo(cx - w * u, my);
+                path.quadTo(cx, my + dp * u, cx + w * u, my);
+                path.quadTo(cx, my + 0.05f * u, cx - w * u, my);
+                path.close();
+                p.setColor(lc);
+                c.drawPath(path, p);
+            }
+        }
+
         void drawCharacter(Canvas c, boolean showDirt) {
             int[] dc = dirtCounts();
-            float df = showDirt ? dc[0] / (float) Math.max(1, dirt.size()) : 0f;
+            float df = (showDirt && dc[1] > 0) ? dc[0] / (float) dc[1] : 0f;
             int hc = mix(hairCol, 0xFF6A5A48, 0.55f * df);
             int hdark = mix(hc, 0xFF000000, 0.22f);
             int hlite = mix(hc, 0xFFFFFFFF, 0.35f);
             int skinSh = mix(skin, 0xFF000000, 0.08f);
             float hb = hairBottom;
+            float cy0 = headCy + ry + 1.0f * u;
+            float ey = headCy + ry * 0.08f;
             p.setStyle(Paint.Style.FILL);
             p.setStrokeCap(Paint.Cap.ROUND);
+
+            if (clothType == 2) {
+                p.setColor(mix(clothCol, 0xFF000000, 0.25f));
+                rf.set(cx - 2.0f * u, headCy + ry - 1.0f * u, cx + 2.0f * u, headCy + ry + 1.8f * u);
+                c.drawOval(rf, p);
+            }
 
             // rambut belakang
             p.setColor(hdark);
@@ -600,20 +1035,10 @@ public class MainActivity extends Activity {
             c.drawRect(rf, p);
 
             // baju
-            float cy0 = headCy + ry + 1.0f * u;
-            p.setColor(clothCol);
-            rf.set(cx - 3.7f * u, cy0, cx + 3.7f * u, panelTop + 2f * u);
-            c.drawRoundRect(rf, 1.4f * u, 1.4f * u, p);
-            p.setColor(skinSh);
-            path.reset();
-            path.moveTo(cx - 0.6f * u, cy0 - 0.2f * u);
-            path.lineTo(cx + 0.6f * u, cy0 - 0.2f * u);
-            path.lineTo(cx + 0.9f * u, cy0);
-            path.quadTo(cx, cy0 + 1.5f * u, cx - 0.9f * u, cy0);
-            path.close();
-            c.drawPath(path, p);
+            clothFront(c, cy0, skinSh);
 
             // rambut samping depan
+            p.setStyle(Paint.Style.FILL);
             p.setColor(hc);
             rf.set(cx - rx * 1.22f, headCy + ry * 0.1f, cx - rx * 0.62f, hb);
             c.drawRoundRect(rf, u * 0.5f, u * 0.5f, p);
@@ -626,42 +1051,16 @@ public class MainActivity extends Activity {
             c.drawOval(rf, p);
 
             // mata dan alis
-            float ey = headCy + ry * 0.08f;
+            float browDy = mood == 3 ? -0.18f * u : (mood == 2 ? 0.05f * u : 0f);
             for (int k = -1; k <= 1; k += 2) {
                 float ex = cx + k * rx * 0.42f;
-                p.setStyle(Paint.Style.FILL);
-                if (shadow != 0) {
-                    p.setColor(shadow);
-                    p.setAlpha(190);
-                    rf.set(ex - 0.5f * u, ey - 0.7f * u, ex + 0.5f * u, ey);
-                    c.drawOval(rf, p);
-                }
-                p.setColor(0xFFFFFFFF);
-                rf.set(ex - 0.34f * u, ey - 0.34f * u, ex + 0.34f * u, ey + 0.34f * u);
-                c.drawOval(rf, p);
-                p.setColor(0xFF5B3A29);
-                c.drawCircle(ex, ey, 0.25f * u, p);
-                p.setColor(0xFF1B1210);
-                c.drawCircle(ex, ey, 0.13f * u, p);
-                p.setColor(0xFFFFFFFF);
-                c.drawCircle(ex + 0.08f * u, ey - 0.09f * u, 0.06f * u, p);
-
+                drawEye(c, ex, ey, k, eyeStyle(k));
                 p.setStyle(Paint.Style.STROKE);
-                p.setColor(0xFF2B1A12);
-                p.setStrokeWidth(lashes == 1 ? 0.1f * u : 0.05f * u);
-                rf.set(ex - 0.34f * u, ey - 0.34f * u, ex + 0.34f * u, ey + 0.34f * u);
-                c.drawArc(rf, 195, 150, false, p);
-                if (lashes == 1) {
-                    p.setStrokeWidth(0.06f * u);
-                    c.drawLine(ex + k * 0.33f * u, ey - 0.1f * u, ex + k * 0.55f * u, ey - 0.25f * u, p);
-                    c.drawLine(ex + k * 0.22f * u, ey - 0.26f * u, ex + k * 0.4f * u, ey - 0.45f * u, p);
-                    c.drawLine(ex, ey - 0.34f * u, ex + k * 0.04f * u, ey - 0.55f * u, p);
-                }
-                p.setStrokeWidth(0.09f * u);
-                p.setColor(0xFF3B2A20);
+                p.setColor(gender == 1 ? 0xFF2A1A10 : 0xFF3B2A20);
+                p.setStrokeWidth(gender == 1 ? 0.14f * u : 0.09f * u);
                 path.reset();
-                path.moveTo(ex - 0.4f * u, ey - 0.62f * u);
-                path.quadTo(ex, ey - 0.85f * u, ex + 0.4f * u, ey - 0.62f * u);
+                path.moveTo(ex - 0.4f * u, ey - 0.62f * u + browDy);
+                path.quadTo(ex, ey - 0.85f * u + browDy, ex + 0.4f * u, ey - 0.62f * u + browDy);
                 c.drawPath(path, p);
             }
 
@@ -671,25 +1070,30 @@ public class MainActivity extends Activity {
             p.setColor(mix(skin, 0xFF000000, 0.25f));
             rf.set(cx - 0.16f * u, headCy + ry * 0.36f, cx + 0.16f * u, headCy + ry * 0.52f);
             c.drawArc(rf, 20, 140, false, p);
+            p.setStyle(Paint.Style.FILL);
+
+            // jenggot tipis
+            if (hasBeard) {
+                p.setColor(mix(origHair, 0xFF000000, 0.35f));
+                p.setAlpha(170);
+                for (int i = 0; i < beard.size(); i++) {
+                    Spot s = beard.get(i);
+                    if (!s.alive) continue;
+                    c.drawCircle(cx + s.nx * rx, headCy + s.ny * ry, 0.07f * u, p);
+                }
+                p.setAlpha(255);
+            }
 
             // blush
-            p.setStyle(Paint.Style.FILL);
             if (blush != 0) {
                 p.setColor(blush);
                 p.setAlpha(140);
                 c.drawCircle(cx - rx * 0.62f, headCy + ry * 0.42f, 0.5f * u, p);
                 c.drawCircle(cx + rx * 0.62f, headCy + ry * 0.42f, 0.5f * u, p);
+                p.setAlpha(255);
             }
 
-            // bibir
-            float my = headCy + ry * 0.66f;
-            path.reset();
-            path.moveTo(cx - 0.5f * u, my);
-            path.quadTo(cx, my + 0.6f * u, cx + 0.5f * u, my);
-            path.quadTo(cx, my + 0.05f * u, cx - 0.5f * u, my);
-            path.close();
-            p.setColor(lip != 0 ? lip : 0xFFE58E92);
-            c.drawPath(path, p);
+            drawMouth(c);
 
             // rambut atas / poni
             capPath();
@@ -701,10 +1105,10 @@ public class MainActivity extends Activity {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(0.04f * u);
             p.setColor(hdark);
-            if (bangs == 1) {
+            if (bangs == 1 || bangs == 3) {
                 for (int i = 1; i < 7; i++) {
                     float x = cx - rx * 0.98f + i * rx * 1.96f / 7f;
-                    c.drawLine(x, headCy - ry * 0.95f, x, headCy - ry * 0.28f, p);
+                    c.drawLine(x, headCy - ry * 0.95f, x, headCy - ry * 0.3f, p);
                 }
             } else if (bangs == 2) {
                 for (int i = 1; i < 6; i++) {
@@ -715,6 +1119,23 @@ public class MainActivity extends Activity {
                 c.drawLine(cx, headCy - ry * 1.1f, cx, headCy - ry * 0.68f, p);
             }
             c.restore();
+
+            // jambul
+            if (bangs == 3) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(hc);
+                for (int i = -2; i <= 2; i++) {
+                    float bx = cx + i * rx * 0.4f;
+                    float ct = capTop(bx);
+                    float tip = ct - u * (0.95f - 0.15f * Math.abs(i));
+                    path.reset();
+                    path.moveTo(bx - rx * 0.24f, capTop(bx - rx * 0.24f) + 0.5f * u);
+                    path.lineTo(bx + i * rx * 0.05f, tip);
+                    path.lineTo(bx + rx * 0.24f, capTop(bx + rx * 0.24f) + 0.5f * u);
+                    path.close();
+                    c.drawPath(path, p);
+                }
+            }
 
             // kilau rambut bersih
             if (df < 0.02f) {
@@ -729,6 +1150,16 @@ public class MainActivity extends Activity {
                 }
             }
             p.setStyle(Paint.Style.FILL);
+
+            // bedak rambut
+            for (int i = 0; i < powder.size(); i++) {
+                Dot d = powder.get(i);
+                if (d.y > hb) continue;
+                p.setColor(d.col);
+                p.setAlpha(150);
+                c.drawCircle(d.x, d.y, d.r, p);
+            }
+            p.setAlpha(255);
 
             // noda kotor dan busa
             if (showDirt) {
@@ -755,8 +1186,12 @@ public class MainActivity extends Activity {
                 p.setStyle(Paint.Style.FILL);
             }
 
-            // aksesori
-            if (acc == 1) {
+            drawAccessories(c, cy0, ey);
+        }
+
+        void drawAccessories(Canvas c, float cy0, float ey) {
+            p.setStyle(Paint.Style.FILL);
+            if ((accMask & 1) != 0) {
                 float bx = cx + rx * 0.72f, by = headCy - ry * 0.95f;
                 p.setColor(0xFFFF4D8D);
                 path.reset();
@@ -773,7 +1208,8 @@ public class MainActivity extends Activity {
                 c.drawPath(path, p);
                 p.setColor(0xFFD81B60);
                 c.drawCircle(bx, by, 0.28f * u, p);
-            } else if (acc == 2) {
+            }
+            if ((accMask & 2) != 0) {
                 float fx = cx - rx * 0.7f, fy = headCy - ry * 0.9f;
                 p.setColor(0xFFFF9EC4);
                 for (int i = 0; i < 5; i++) {
@@ -782,7 +1218,8 @@ public class MainActivity extends Activity {
                 }
                 p.setColor(0xFFFFEB3B);
                 c.drawCircle(fx, fy, 0.25f * u, p);
-            } else if (acc == 3) {
+            }
+            if ((accMask & 4) != 0) {
                 float ky = headCy - ry * 1.0f;
                 path.reset();
                 path.moveTo(cx - 1.0f * u, ky);
@@ -801,6 +1238,42 @@ public class MainActivity extends Activity {
                 c.drawCircle(cx - 0.6f * u, ky - 0.3f * u, 0.12f * u, p);
                 c.drawCircle(cx + 0.6f * u, ky - 0.3f * u, 0.12f * u, p);
             }
+            if ((accMask & 16) != 0) {
+                int hat = mix(clothCol, 0xFF000000, 0.1f);
+                p.setColor(hat);
+                rf.set(cx - rx * 1.15f, headCy - ry * 1.45f, cx + rx * 1.15f, headCy + ry * 0.65f);
+                c.drawArc(rf, 180, 180, true, p);
+                p.setColor(mix(hat, 0xFF000000, 0.25f));
+                rf.set(cx - rx * 1.3f, headCy - ry * 0.46f, cx + rx * 1.3f, headCy - ry * 0.3f);
+                c.drawRoundRect(rf, 0.1f * u, 0.1f * u, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(cx, headCy - ry * 1.4f, 0.14f * u, p);
+            }
+            if ((accMask & 8) != 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x3390CAF9);
+                for (int k = -1; k <= 1; k += 2) c.drawCircle(cx + k * rx * 0.42f, ey, 0.55f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.09f * u);
+                p.setColor(0xFF263238);
+                for (int k = -1; k <= 1; k += 2) c.drawCircle(cx + k * rx * 0.42f, ey, 0.55f * u, p);
+                c.drawLine(cx - rx * 0.42f + 0.55f * u, ey, cx + rx * 0.42f - 0.55f * u, ey, p);
+                c.drawLine(cx - rx * 0.42f - 0.55f * u, ey, cx - rx * 0.98f, ey - 0.1f * u, p);
+                c.drawLine(cx + rx * 0.42f + 0.55f * u, ey, cx + rx * 0.98f, ey - 0.1f * u, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            if ((accMask & 32) != 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFC107);
+                for (int i = 0; i <= 8; i++) {
+                    float th = (float) (Math.PI * (0.12 + 0.76 * i / 8.0));
+                    c.drawCircle(cx + (float) Math.cos(th) * 1.25f * u, cy0 - 0.3f * u + (float) Math.sin(th) * 1.55f * u, 0.1f * u, p);
+                }
+                p.setColor(0xFFFFC107);
+                c.drawCircle(cx, cy0 + 1.25f * u, 0.27f * u, p);
+                p.setColor(0xFFE91E63);
+                c.drawCircle(cx, cy0 + 1.25f * u, 0.18f * u, p);
+            }
             p.setStyle(Paint.Style.FILL);
         }
 
@@ -818,11 +1291,46 @@ public class MainActivity extends Activity {
                     c.rotate(q.life * 400f, q.x, q.y);
                     c.drawRect(q.x - 0.2f * u, q.y - 0.05f * u, q.x + 0.2f * u, q.y + 0.05f * u, p);
                     c.restore();
+                } else if (q.type == 3) {
+                    float f = q.life / q.max;
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(q.color);
+                    p.setAlpha((int) (140 * f));
+                    c.drawCircle(q.x, q.y, q.size * (1.6f - f), p);
+                    p.setAlpha(255);
                 } else {
                     float f = q.life / q.max;
                     starShape(c, q.x, q.y, q.size * (0.4f + 0.6f * f), 0.3f, q.color, q.life * 3f);
                 }
             }
+        }
+
+        // ---------- alat ----------
+        void scissors(Canvas c, float x, float y, float size, float open) {
+            c.save();
+            c.translate(x, y);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            for (int k = -1; k <= 1; k += 2) {
+                c.save();
+                c.rotate(k * open);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(size * 0.15f);
+                p.setColor(0xFFB0BEC5);
+                c.drawLine(0, 0, size, 0, p);
+                p.setStrokeWidth(size * 0.05f);
+                p.setColor(0xFFFFFFFF);
+                c.drawLine(size * 0.1f, -size * 0.03f, size * 0.95f, -size * 0.03f, p);
+                p.setStrokeWidth(size * 0.12f);
+                p.setColor(0xFFEC407A);
+                c.drawLine(0, 0, -size * 0.4f, 0, p);
+                p.setStrokeWidth(size * 0.09f);
+                c.drawCircle(-size * 0.58f, 0, size * 0.17f, p);
+                c.restore();
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF78909C);
+            c.drawCircle(0, 0, size * 0.07f, p);
+            c.restore();
         }
 
         void drawCursor(Canvas c) {
@@ -849,24 +1357,78 @@ public class MainActivity extends Activity {
                     }
                 }
             } else if (stage == 1) {
+                if (cutTool == 0) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(0.05f * u);
+                    p.setColor(0xFFEC407A);
+                    for (float x = cx - rx * 1.5f; x < cx + rx * 1.5f; x += 0.5f * u) {
+                        c.drawLine(x, tcy, x + 0.25f * u, tcy, p);
+                    }
+                    float open = 8f + 16f * (0.5f + 0.5f * (float) Math.sin(t * 20f));
+                    scissors(c, tcx - 1.3f * u, tcy - 0.8f * u, 2.2f * u, open);
+                } else {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFF42A5F5);
+                    rf.set(tcx - 0.45f * u, tcy - 2.3f * u, tcx + 0.45f * u, tcy - 0.9f * u);
+                    c.drawRoundRect(rf, 0.2f * u, 0.2f * u, p);
+                    p.setColor(0xFFECEFF1);
+                    rf.set(tcx - 0.6f * u, tcy - 1.05f * u, tcx + 0.6f * u, tcy - 0.45f * u);
+                    c.drawRoundRect(rf, 0.12f * u, 0.12f * u, p);
+                    p.setColor(0xFF90A4AE);
+                    for (int i = -2; i <= 2; i++) {
+                        c.drawRect(tcx + i * 0.22f * u - 0.04f * u, tcy - 0.5f * u, tcx + i * 0.22f * u + 0.04f * u, tcy - 0.3f * u, p);
+                    }
+                    p.setColor(0xFFFFFFFF);
+                    c.drawCircle(tcx, tcy - 1.9f * u, 0.12f * u, p);
+                }
+            } else if (stage == 2 && cat == 7) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.12f * u);
+                p.setColor(0xFFB0846B);
+                c.drawLine(tcx, tcy - 0.5f * u, tcx, tcy - 1.1f * u, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(powderCol);
+                c.drawCircle(tcx, tcy - 1.3f * u, 0.7f * u, p);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(0.05f * u);
-                p.setColor(0xFFEC407A);
-                for (float x = cx - rx * 1.4f; x < cx + rx * 1.4f; x += 0.5f * u) {
-                    c.drawLine(x, tcy, x + 0.25f * u, tcy, p);
-                }
-                p.setStrokeWidth(0.1f * u);
-                p.setColor(0xFFB0BEC5);
-                c.drawLine(tcx - 0.45f * u, tcy - 1.2f * u, tcx + 0.2f * u, tcy - 0.1f * u, p);
-                c.drawLine(tcx + 0.45f * u, tcy - 1.2f * u, tcx - 0.2f * u, tcy - 0.1f * u, p);
-                p.setColor(0xFFEC407A);
-                c.drawCircle(tcx - 0.5f * u, tcy - 1.35f * u, 0.2f * u, p);
-                c.drawCircle(tcx + 0.5f * u, tcy - 1.35f * u, 0.2f * u, p);
+                p.setColor(0xFF9E9E9E);
+                c.drawCircle(tcx, tcy - 1.3f * u, 0.7f * u, p);
             }
             p.setStyle(Paint.Style.FILL);
         }
 
         // ---------- layar ----------
+        void updateFace(float dt) {
+            blinkT -= dt;
+            if (blinkT < -0.14f) blinkT = 2f + rnd.nextFloat() * 2.5f;
+            blink = blinkT < 0f;
+            if (reactT > 0f) reactT -= dt;
+
+            float tx, ty;
+            if (touching && phase == PH_SALON) {
+                float dx = tcx - cx, dy = tcy - (headCy + ry * 0.08f);
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                float k = Math.min(1f, d / (2.5f * u));
+                if (d > 1f) { tx = dx / d * k; ty = dy / d * k; } else { tx = 0f; ty= 0f; }
+            } else {
+                tx = (float) Math.sin(t * 0.7f) * 0.3f;
+                ty = (float) Math.cos(t * 0.5f) * 0.15f;
+            }
+            float s = Math.min(1f, dt * 12f);
+            lookX += (tx - lookX) * s;
+            lookY += (ty - lookY) * s;
+
+            if (phase != PH_SALON) { mood = 0; return; }
+            if (touching) {
+                if (stage == 0) mood = (tool == 0) ? 1 : 2;
+                else if (stage == 1) mood = 3;
+                else if (stage == 2 && cat == 7) mood = 5;
+                else mood = 0;
+            } else if (reactT > 0f) mood = reactMood;
+            else if (stage == 3) mood = stars() >= 2 ? 4 : 1;
+            else mood = 0;
+        }
+
         @Override
         protected void onDraw(Canvas c) {
             long now = System.nanoTime();
@@ -876,8 +1438,9 @@ public class MainActivity extends Activity {
             nb = 0;
             if (toastT > 0) toastT -= dt;
             updateParts(dt);
+            updateFace(dt);
             if (phase == PH_INTRO) drawIntro(c, dt);
-            else if (phase == PH_TITLE) drawTitle(c);
+            else if (phase == PH_TITLE) drawTitle(c, dt);
             else drawSalon(c, dt);
             if (toastT > 0 && phase != PH_INTRO) {
                 p.setTextSize(u * 0.5f);
@@ -893,42 +1456,144 @@ public class MainActivity extends Activity {
             postInvalidateOnAnimation();
         }
 
-        void drawIntro(Canvas c, float dt) {
-            intro += dt;
-            float total = 2.8f;
-            if (intro >= total) { phase = PH_TITLE; return; }
-            float a = 1f;
-            if (intro < 0.7f) a = intro / 0.7f;
-            else if (intro > total - 0.5f) a = (total - intro) / 0.5f;
-            int al = (int) (255 * Math.max(0f, Math.min(1f, a)));
-            c.drawColor(0xFF0B0F1E);
-            starShape(c, W / 2f, H * 0.36f, u * 1.4f, 0.3f, (al << 24) | 0x00EC407A, intro * 3f);
-            p.setTextSize(u * 1.1f);
+        void logoText(Canvas c, float x0, float ty, float size, float w1, int al) {
+            p.setStyle(Paint.Style.FILL);
+            p.setTextAlign(Paint.Align.LEFT);
+            p.setTextSize(size);
             p.setFakeBoldText(true);
-            float w1 = p.measureText("KAZZ ");
-            float w2 = p.measureText("PROJECT");
+            p.setColor(0xFFEC407A);
+            p.setAlpha(al);
+            c.drawText("KAZZ ", x0, ty, p);
+            p.setColor(0xFF5A1E5E);
+            p.setAlpha(al);
+            c.drawText("PROJECT", x0 + w1, ty, p);
             p.setFakeBoldText(false);
-            float x0 = W / 2f - (w1 + w2) / 2f;
-            float yy = H * 0.55f;
-            txt(c, "KAZZ ", x0, yy, u * 1.1f, (al << 24) | 0x00EC407A, Paint.Align.LEFT, true);
-            txt(c, "PROJECT", x0 + w1, yy, u * 1.1f, (al << 24) | 0x00FFFFFF, Paint.Align.LEFT, true);
-            txt(c, "presents  -  Salon Cantik", W / 2f, yy + u * 1.1f, u * 0.5f, (al << 24) | 0x00AAAAAA, Paint.Align.CENTER, false);
+            p.setAlpha(255);
         }
 
-        void drawTitle(Canvas c) {
+        void drawIntro(Canvas c, float dt) {
+            intro += dt;
+            float total = 5.4f;
+            if (intro >= total) { phase = PH_TITLE; return; }
+            updatePetals(dt);
+
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFFFE3EE);
+            c.drawRect(0, 0, W, H, p);
+            p.setColor(0xFFFFD0E2);
+            for (int i = 0; i < 9; i++) {
+                for (int j = 0; j < 5; j++) {
+                    c.drawCircle((j * 2f + (i % 2)) * u + 0.9f * u, i * 2.6f * u + u, 0.22f * u, p);
+                }
+            }
+            rf.set(u * 0.6f, u * 0.6f, W - u * 0.6f, H - u * 0.6f);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(u * 0.16f);
+            p.setColor(0xFFE8A9C0);
+            c.drawRoundRect(rf, u * 1.2f, u * 1.2f, p);
+            p.setStyle(Paint.Style.FILL);
+
+            float fade = 1f;
+            if (intro < 0.7f) fade = intro / 0.7f;
+            else if (intro > total - 0.7f) fade = (total - intro) / 0.7f;
+            int al = (int) (255 * Math.max(0f, Math.min(1f, fade)));
+
+            p.setFakeBoldText(true);
+            p.setTextSize(100f);
+            float tw0 = p.measureText("KAZZ PROJECT");
+            float size = 100f * (W * 0.86f) / tw0;
+            p.setTextSize(size);
+            float w1 = p.measureText("KAZZ ");
+            float tw = p.measureText("KAZZ PROJECT");
+            p.setFakeBoldText(false);
+            float x0 = (W - tw) / 2f;
+            float ty = H * 0.46f;
+            float midY = ty - size * 0.36f;
+
+            float prog = Math.max(0f, Math.min(1f, (intro - 1.0f) / 2.4f));
+            float ease = prog * prog * (3f - 2f * prog);
+            float gapAmt = 0.45f * u * ease + 0.5f * u * Math.max(0f, Math.min(1f, (intro - 3.4f) / 1.6f));
+            float S = 2.6f * u;
+            float pivotX = x0 - 0.8f * u + (tw + 1.6f * u) * prog - 0.6f * S;
+            float sx = pivotX + 0.55f * S;
+
+            if (prog <= 0f) {
+                logoText(c, x0, ty, size, w1, al);
+            } else {
+                c.save();
+                c.clipRect(sx, 0, W, H);
+                logoText(c, x0, ty, size, w1, al);
+                c.restore();
+                c.save();
+                c.translate(0, -gapAmt);
+                c.clipRect(0, 0, sx, midY);
+                logoText(c, x0, ty, size, w1, al);
+                c.restore();
+                c.save();
+                c.translate(0, gapAmt);
+                c.clipRect(0, midY, sx, H);
+                logoText(c, x0, ty, size, w1, al);
+                c.restore();
+            }
+
+            if (prog < 1f) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.05f * u);
+                p.setColor(0xFFEC407A);
+                p.setAlpha(al);
+                float startX = Math.max(sx, x0 - 0.5f * u);
+                for (float x = startX; x < x0 + tw + 0.5f * u; x += 0.5f * u) {
+                    c.drawLine(x, midY, x + 0.25f * u, midY, p);
+                }
+                p.setAlpha(255);
+                p.setStyle(Paint.Style.FILL);
+            }
+
+            if (intro > 0.5f && intro < 3.7f) {
+                float open = (prog > 0f && prog < 1f)
+                        ? 6f + 16f * (0.5f + 0.5f * (float) Math.sin(intro * 22f))
+                        : 6f + 4f * (float) Math.sin(intro * 5f);
+                scissors(c, pivotX, midY, S, open);
+            }
+            if (prog > 0f && prog < 1f) {
+                snipT -= dt;
+                if (snipT <= 0f) { snipT = 0.26f; sSnip.play(); }
+                if (rnd.nextInt(3) == 0) sparkle(sx, midY, 1);
+            }
+
+            if (intro > 3.3f) {
+                float a2 = Math.min(1f, (intro - 3.3f) / 0.6f) * Math.max(0f, Math.min(1f, fade));
+                int a2i = (int) (255 * a2);
+                txt(c, "presents  -  Salon Cantik", W / 2f, ty + gapAmt + size * 0.85f, u * 0.55f,
+                        (a2i << 24) | 0x00AA5577, Paint.Align.CENTER, true);
+            }
+
+            drawParts(c);
+            drawPetals(c, al);
+        }
+
+        void drawTitle(Canvas c, float dt) {
+            updatePetals(dt);
             drawWall(c);
             drawCharacter(c, false);
+            drawPetals(c, 190);
             txt(c, "SALON CANTIK", W / 2f, tabsH + 1.1f * u, 1.1f * u, 0xFFEC407A, Paint.Align.CENTER, true);
             txt(c, "by KAZZ PROJECT", W / 2f, tabsH + 1.9f * u, 0.45f * u, INK, Paint.Align.CENTER, false);
             drawPanel(c);
             btn(c, "MULAI", 1, W / 2f - 3f * u, panelTop + 2.0f * u, 6f * u, 1.9f * u, 0xFFEC407A, false);
-            txt(c, "Keramas, potong rambut, dan makeup!", W / 2f, panelTop + 5.0f * u, 0.5f * u, INK, Paint.Align.CENTER, false);
+            txt(c, "Keramas, potong, cukur & makeup!", W / 2f, panelTop + 5.0f * u, 0.5f * u, INK, Paint.Align.CENTER, false);
         }
 
         void bubble(Canvas c, String s) {
-            p.setTextSize(0.48f * u);
+            float fs = 0.48f * u;
+            p.setTextSize(fs);
             p.setFakeBoldText(true);
             float tw = p.measureText(s) + 1.2f * u;
+            if (tw > W - 0.8f * u) {
+                fs = fs * (W - 0.8f * u) / tw;
+                p.setTextSize(fs);
+                tw = p.measureText(s) + 1.2f * u;
+            }
             p.setFakeBoldText(false);
             float by = tabsH + 0.2f * u;
             rf.set(W / 2f - tw / 2f, by, W / 2f + tw / 2f, by + 0.95f * u);
@@ -939,7 +1604,7 @@ public class MainActivity extends Activity {
             p.setStrokeWidth(0.06f * u);
             p.setColor(0xFFEC407A);
             c.drawRoundRect(rf, 0.45f * u, 0.45f * u, p);
-            txt(c, s, W / 2f, by + 0.66f * u, 0.48f * u, INK, Paint.Align.CENTER, true);
+            txt(c, s, W / 2f, by + 0.66f * u, fs, INK, Paint.Align.CENTER, true);
         }
 
         void drawTabs(Canvas c) {
@@ -953,19 +1618,24 @@ public class MainActivity extends Activity {
         }
 
         void nextBtn(Canvas c) {
-            btn(c, "LANJUT >", 50, W - u - 4.2f * u, panelTop + 5.9f * u, 4.2f * u, 1.3f * u, 0xFFEC407A, false);
+            btn(c, "LANJUT >", 50, W - u - 4.2f * u, panelTop + 6.4f * u, 4.2f * u, 1.3f * u, 0xFFEC407A, false);
         }
 
         void drawSalon(Canvas c, float dt) {
             drawWall(c);
             drawCharacter(c, true);
             String msg;
-            if (stage == 0) msg = washedDone ? "Wah, rambutku bersih & wangi!" : "Rambutku kotor, tolong dicuci!";
-            else if (stage == 1) msg = "Aku mau potong rambut dong!";
-            else if (stage == 2) msg = "Dandani aku biar cantik ya!";
+            if (touching && mood == 2) msg = "Brr... airnya dingin!";
+            else if (touching && mood == 1) msg = "Hmm... enak banget dipijat~";
+            else if (touching && stage == 1) msg = cutTool == 0 ? "Aduh, hati-hati ya!" : "Gelii... hihi!";
+            else if (touching && mood == 5) msg = "Hachuu! Bedaknya banyak!";
+            else if (stage == 0) msg = washedDone ? "Wah, rambutku bersih & wangi!" : "Rambutku kotor, tolong dicuci!";
+            else if (stage == 1) msg = gender == 1 ? "Rapikan rambut & jenggotku!" : "Aku mau potong rambut dong!";
+            else if (stage == 2) msg = gender == 1 ? "Dandani aku biar keren ya!" : "Dandani aku biar cantik ya!";
             else {
                 int s = stars();
-                msg = s == 0 ? "Ayo dandani dulu ya!" : s == 1 ? "Lumayan cantik!" : s == 2 ? "Cantik banget!" : "Sempurna! Super cantik!";
+                msg = s == 0 ? "Ayo dandani dulu ya!" : s == 1 ? "Lumayan!"
+                        : s == 2 ? (gender == 1 ? "Keren banget!" : "Cantik banget!") : "Sempurna! Terima kasih!";
             }
             bubble(c, msg);
             if (stage == 3) {
@@ -1008,34 +1678,44 @@ public class MainActivity extends Activity {
             if (cl >= 1f && !foam.isEmpty()) h = "Bilas busanya pakai AIR!";
             else if (tool == 0) h = "Gosok rambut pakai SAMPO sampai berbusa";
             else h = "Gosok rambut pakai AIR untuk membilas";
-            txt(c, h, W / 2f, y0 + 5.55f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
+            txt(c, h, W / 2f, y0 + 5.7f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
             nextBtn(c);
         }
 
         void panel1(Canvas c) {
             float y0 = panelTop;
-            txt(c, "Potong rambut sesukamu!", W / 2f, y0 + 1.0f * u, 0.55f * u, INK, Paint.Align.CENTER, true);
             float bw = (W - 3f * u) / 2f;
-            btn(c, "GAYA PONI", 60, u, y0 + 1.4f * u, bw, 1.7f * u, 0xFF26A69A, false);
-            btn(c, "SAMBUNG", 61, 2f * u + bw, y0 + 1.4f * u, bw, 1.7f * u, 0xFFFF8A65, false);
+            btn(c, "GUNTING", 44, u, y0 + 0.35f * u, bw, 1.4f * u, 0xFFEC407A, cutTool == 0);
+            btn(c, "ALAT CUKUR", 45, 2f * u + bw, y0 + 0.35f * u, bw, 1.4f * u, 0xFF42A5F5, cutTool == 1);
+            btn(c, "GAYA RAMBUT", 60, u, y0 + 1.95f * u, bw, 1.4f * u, 0xFF26A69A, false);
+            btn(c, "SAMBUNG", 61, 2f * u + bw, y0 + 1.95f * u, bw, 1.4f * u, 0xFFFF8A65, false);
             float f = (hairBottom - hairMin) / (hairMax - hairMin);
             String len = f < 0.34f ? "Pendek" : (f < 0.67f ? "Sedang" : "Panjang");
-            txt(c, "Panjang rambut: " + len, u, y0 + 3.75f * u, 0.5f * u, INK, Paint.Align.LEFT, true);
-            txt(c, "Poni: " + BANG_NAME[bangs], u, y0 + 4.45f * u, 0.5f * u, INK, Paint.Align.LEFT, true);
-            txt(c, "Geser jari di rambut untuk menggunting", W / 2f, y0 + 5.55f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
+            txt(c, "Panjang rambut: " + len, u, y0 + 4.0f * u, 0.5f * u, INK, Paint.Align.LEFT, true);
+            txt(c, "Gaya: " + BANG_NAME[bangs], u, y0 + 4.65f * u, 0.5f * u, INK, Paint.Align.LEFT, true);
+            if (gender == 1) {
+                String jb = !hasBeard ? "tidak ada" : (beardAlive() == 0 ? "bersih" : "masih ada");
+                txt(c, "Jenggot: " + jb, u, y0 + 5.3f * u, 0.5f * u, INK, Paint.Align.LEFT, true);
+            }
+            String h;
+            if (cutTool == 0) h = "Geser jari di sisi rambut untuk menggunting";
+            else if (gender == 1 && hasBeard) h = "Gosok alat cukur di dagu dan kumis";
+            else h = "Gosok di sisi rambut untuk mencukur";
+            txt(c, h, W / 2f, y0 + 5.95f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
             nextBtn(c);
         }
 
         void panel2(Canvas c) {
             float y0 = panelTop;
-            float cw = (W - 1.0f * u - 0.4f * u) / 3f;
-            for (int i = 0; i < 6; i++) {
-                int r = i / 3, col = i % 3;
-                btn(c, CAT_NAME[i], 100 + i, 0.5f * u + col * (cw + 0.2f * u), y0 + 0.3f * u + r * 1.4f * u,
-                        cw, 1.2f * u, cat == i ? 0xFFEC407A : 0xFFF48FB1, cat == i);
+            float cw = (W - 1.0f * u - 0.6f * u) / 4f;
+            for (int i = 0; i < 8; i++) {
+                int r = i / 4, col = i % 4;
+                btn(c, CAT_NAME[i], 100 + i, 0.5f * u + col * (cw + 0.2f * u), y0 + 0.25f * u + r * 1.3f * u,
+                        cw, 1.15f * u, cat == i ? 0xFFEC407A : 0xFFF48FB1, cat == i);
             }
-            drawPalette(c, y0 + 3.3f * u);
-            txt(c, "Pilih warna, lihat hasilnya di cermin!", W / 2f, y0 + 5.55f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
+            drawPalette(c, y0 + 2.95f * u);
+            String h = cat == 7 ? "Pilih warna bedak, lalu gosok rambutnya" : "Pilih, lihat hasilnya di cermin!";
+            txt(c, h, W / 2f, y0 + 5.95f * u, 0.45f * u, 0xFF9C4A6B, Paint.Align.CENTER, false);
             nextBtn(c);
         }
 
@@ -1044,19 +1724,22 @@ public class MainActivity extends Activity {
             int n = isColor ? COLORS[cat].length : LABELS[cat].length;
             float gap = 0.2f * u;
             float avail = W - 1.0f * u;
-            float iw = (avail - gap * (n - 1)) / n;
+            int perRow = isColor ? n : Math.min(n, 4);
+            float iw = (avail - gap * (perRow - 1)) / perRow;
             float maxw = isColor ? 1.5f * u : 4.5f * u;
             if (iw > maxw) iw = maxw;
-            float ih = 1.3f * u;
-            float total = n * iw + (n - 1) * gap;
-            float x0 = (W - total) / 2f;
+            float ih = isColor ? 1.25f * u : 1.15f * u;
             for (int i = 0; i < n; i++) {
-                float x = x0 + i * (iw + gap);
+                int r = i / perRow, k = i % perRow;
+                int inRow = Math.min(perRow, n - r * perRow);
+                float total = inRow * iw + (inRow - 1) * gap;
+                float x = (W - total) / 2f + k * (iw + gap);
+                float yy = y + r * (ih + 0.15f * u);
                 boolean sel = palSelected(i);
                 if (isColor) {
                     int col = COLORS[cat][i];
-                    reg(200 + i, x, y, iw, ih);
-                    rf.set(x, y, x + iw, y + ih);
+                    reg(200 + i, x, yy, iw, ih);
+                    rf.set(x, yy, x + iw, yy + ih);
                     p.setStyle(Paint.Style.FILL);
                     p.setColor(col == 0 ? 0xFFEEEEEE : col);
                     c.drawRoundRect(rf, iw * 0.3f, iw * 0.3f, p);
@@ -1064,7 +1747,7 @@ public class MainActivity extends Activity {
                         p.setStyle(Paint.Style.STROKE);
                         p.setStrokeWidth(u * 0.08f);
                         p.setColor(0xFFE53935);
-                        c.drawLine(x + iw * 0.2f, y + ih * 0.8f, x + iw * 0.8f, y + ih * 0.2f, p);
+                        c.drawLine(x + iw * 0.2f, yy + ih * 0.8f, x + iw * 0.8f, yy + ih * 0.2f, p);
                     }
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(sel ? u * 0.14f : u * 0.04f);
@@ -1072,7 +1755,7 @@ public class MainActivity extends Activity {
                     c.drawRoundRect(rf, iw * 0.3f, iw * 0.3f, p);
                     p.setStyle(Paint.Style.FILL);
                 } else {
-                    btn(c, LABELS[cat][i], 200 + i, x, y, iw, ih, sel ? 0xFFEC407A : 0xFFF48FB1, sel);
+                    btn(c, LABELS[cat][i], 200 + i, x, yy, iw, ih, sel ? 0xFFEC407A : 0xFFF48FB1, sel);
                 }
             }
         }
@@ -1096,4 +1779,6 @@ public class MainActivity extends Activity {
             btn(c, "EDIT LAGI", 71, u, y0 + 5.95f * u, W - 2f * u, 1.3f * u, 0xFF8E5BD6, false);
         }
     }
-                }
+                                                 }
+         
+          
